@@ -1,0 +1,367 @@
+[gml_api]
+module GMLocation;
+
+// GMLocation: device location for GameMaker. GPS, Wi-Fi and cell positioning, compass heading, geofences and
+// distance / bearing helpers, behind one API on every platform:
+//   Android   Google Play services' Fused Location Provider; Android's LocationManager when Play services is missing
+//   iOS/macOS CoreLocation
+//   Windows   Windows.Devices.Geolocation (Windows 10 1709 or newer)
+//   HTML5     the browser's Geolocation API (pages must be served over https, or from localhost)
+//   Linux     no location service: every call reports Unsupported (the helpers and location_simulate still work)
+//
+// Flow: location_request_permission(false, cb) -> location_start_updates(options, cb) -> the callback gets a
+// LocationData for every new position -> location_stop_updates(). For one position use location_get_current.
+// Calls that start something return Ok (0) or a negative LocationError; when they fail, their callback is ALSO
+// called once with that error, so a game can handle every outcome in the callback alone.
+// Callbacks run on the game thread at the start of the next frame.
+// Angles are degrees (0 = north, 90 = east), distances metres, speeds metres per second, times Unix seconds (UTC).
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum LocationError : int32
+{
+    Ok = 0,
+    InvalidArgument = -1,
+    InvalidHandle = -2,       // not a geofence id from location_geofence_add, or already removed
+    PermissionDenied = -3,    // the player has not allowed location access (location_get_permission says why)
+    ServicesDisabled = -4,    // location is switched off for the whole device
+    Unsupported = -5,         // no location service on this platform / device (Linux, heading on most PCs)
+    Timeout = -6,             // location_get_current: no position in time
+    Busy = -7,                // a permission request is already waiting for the player
+    Unavailable = -8,         // the service is on but cannot find a position right now (indoors, no network)
+    NoActivity = -9,          // Android: the game activity is not ready
+    Cancelled = -10,          // stopped by location_stop_updates / location_shutdown before it finished
+    Internal = -11
+}
+
+// location_get_permission()
+[global, bind = typed_gml]
+enum LocationPermission : int32
+{
+    NotDetermined = 0,  // never asked: location_request_permission shows the system dialog
+    Denied = 1,         // the player said no (Android/iOS: only the settings app can change it now, see location_open_settings)
+    Restricted = 2,     // parental controls / device policy: the player cannot allow it
+    WhenInUse = 3,      // allowed while the game is in the foreground
+    Always = 4          // allowed in the background too
+}
+
+// LocationOptions.accuracy: what to trade for battery
+[global, bind = typed_gml]
+enum LocationAccuracy : int32
+{
+    Best = 0,        // GPS, the best the device has (navigation)
+    High = 1,        // about 10 m (default)
+    Balanced = 2,    // about 100 m: Wi-Fi / cell, little battery
+    Low = 3,         // about 1-3 km: city level
+    Passive = 4      // only positions other apps ask for (Android); elsewhere the same as Low
+}
+
+[global, bind = typed_gml]
+enum LocationGeofenceTransition : int32
+{
+    Enter = 1,
+    Exit = 2
+}
+
+[global, bind = typed_gml]
+enum LocationGeofenceState : int32
+{
+    Unknown = 0,     // no position since the geofence was added
+    Inside = 1,
+    Outside = 2
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// location_start_updates / location_get_current. Every field is optional (undefined = the default)
+[global]
+class `[[LocationOptions]]` prototype Object
+{
+    // A LocationAccuracy. Default High (also for values that are not a LocationAccuracy)
+    [field, type_hint = `LocationAccuracy?`]
+    property accuracy : gmval { get; set; }
+    // Wanted time between updates, milliseconds. Default 1000. A hint: devices deliver faster or slower
+    [field, type_hint = `int32?`]
+    property interval_ms : gmval { get; set; }
+    // Android: never deliver faster than this, milliseconds. Default interval_ms / 2
+    [field, type_hint = `int32?`]
+    property min_interval_ms : gmval { get; set; }
+    // Only report a new position after moving this far, metres. Default 0 (every update)
+    [field, type_hint = `real?`]
+    property distance_filter : gmval { get; set; }
+    // location_get_current: give up after this long, milliseconds (Timeout). Default 30000
+    [field, type_hint = `int32?`]
+    property timeout_ms : gmval { get; set; }
+    // location_get_current: a position this young is good enough and answers at once, milliseconds. Default 0
+    [field, type_hint = `int32?`]
+    property max_age_ms : gmval { get; set; }
+    // iOS: keep updating while the game is in the background (needs the extension option "iOS background updates"
+    // and Always permission is recommended). Other platforms ignore it. Default false
+    [field, type_hint = `bool?`]
+    property background : gmval { get; set; }
+}
+
+// A position: the callback argument of location_get_last_known / location_get_current / location_start_updates,
+// and what location_get_latest returns
+[global]
+class `[[LocationData]]` prototype Object
+{
+    // true when this is a position; false when it reports a failure (error + message say why)
+    [field] property success : bool { get; set; }
+    // A LocationError (Ok when success)
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+    // Degrees, WGS84
+    [field] property latitude : real { get; set; }
+    [field] property longitude : real { get; set; }
+    // Radius of 68% confidence around latitude / longitude, metres (-1 = unknown)
+    [field] property accuracy : real { get; set; }
+    // Metres above the WGS84 ellipsoid (iOS, macOS: above sea level). Valid when has_altitude
+    [field] property altitude : real { get; set; }
+    [field] property has_altitude : bool { get; set; }
+    // Metres (-1 = unknown)
+    [field] property altitude_accuracy : real { get; set; }
+    // Speed over the ground, metres per second. Valid when has_ground_speed. (Not called "speed": on HTML5 that
+    // name reads GameMaker's built-in instance variable)
+    [field] property ground_speed : real { get; set; }
+    [field] property has_ground_speed : bool { get; set; }
+    // m/s (-1 = unknown)
+    [field] property ground_speed_accuracy : real { get; set; }
+    // Direction of travel, degrees from true north (0-360). Valid when has_course (the device must be moving)
+    [field] property course : real { get; set; }
+    [field] property has_course : bool { get; set; }
+    // Degrees (-1 = unknown)
+    [field] property course_accuracy : real { get; set; }
+    // When the position was measured, Unix seconds (UTC, with fractions)
+    [field] property timestamp : real { get; set; }
+    // true when it came from a mock provider (Android developer options, iOS simulator) or location_simulate
+    [field] property is_mock : bool { get; set; }
+    // Where it came from: "fused", "gps", "network", "passive", "corelocation", "windows", "browser", "simulated"
+    [field] property provider : string { get; set; }
+}
+
+// location_request_permission's callback argument
+[global]
+class `[[LocationPermissionResult]]` prototype Object
+{
+    // true when the game may use location now (status WhenInUse or Always)
+    [field] property granted : bool { get; set; }
+    // A LocationPermission
+    [field] property status : int32 { get; set; }
+    // false when the player chose "approximate" location (Android 12+, iOS 14+): positions are then only ~km precise
+    [field] property precise : bool { get; set; }
+    // Ok, or a LocationError (PermissionDenied when the player said no)
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+}
+
+// location_start_heading's callback argument
+[global]
+class `[[LocationHeading]]` prototype Object
+{
+    [field] property success : bool { get; set; }
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+    // Degrees from magnetic north (0-360)
+    [field] property magnetic_heading : real { get; set; }
+    // Degrees from true north (0-360); -1 when unknown (it needs a position to correct for magnetic declination)
+    [field] property true_heading : real { get; set; }
+    // Maximum error, degrees (-1 = unknown or the compass needs calibrating)
+    [field] property accuracy : real { get; set; }
+    [field] property timestamp : real { get; set; }
+}
+
+// A geofence callback's argument
+[global]
+class `[[LocationGeofenceEvent]]` prototype Object
+{
+    // The id location_geofence_add returned
+    [field] property geofence : int32 { get; set; }
+    // The name given to location_geofence_add
+    [field] property name : string { get; set; }
+    // A LocationGeofenceTransition: Enter or Exit
+    [field] property transition : int32 { get; set; }
+    // The position that crossed the border, and its distance from the centre (metres)
+    [field] property latitude : real { get; set; }
+    [field] property longitude : real { get; set; }
+    [field] property distance : real { get; set; }
+    [field] property timestamp : real { get; set; }
+}
+
+// location_destination's result
+[global]
+class `[[LocationPoint]]` prototype Object
+{
+    [field] property latitude : real { get; set; }
+    [field] property longitude : real { get; set; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------------------------------------------------
+
+// "GMLocation 1.0.0 (CoreLocation)" - the backend in brackets
+[global, bind = typed_gml]
+function location_get_version() : string;
+
+// Why the last call that failed did (the text stays until another call fails)
+[global, bind = typed_gml]
+function location_last_error() : string;
+
+// Stops updates and the compass, removes every geofence and drops every callback (pending ones get Cancelled).
+// Called at game end by itself.
+[global, finish_fn, bind = typed_gml]
+function location_shutdown() : unit;
+
+// true when this platform / device has a location service at all (false on Linux)
+[global, bind = typed_gml]
+function location_is_supported() : bool;
+
+// true when location is switched on for the device (Android / iOS / macOS / Windows settings). HTML5: true
+[global, bind = typed_gml]
+function location_services_enabled() : bool;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Permission
+// ---------------------------------------------------------------------------------------------------------------------
+
+// The game's location permission now: a LocationPermission. HTML5: NotDetermined until the browser has answered once
+[global, bind = typed_gml]
+function location_get_permission() : int32;
+
+// false when the player allowed only approximate location (Android 12+ / iOS 14+), or nothing at all
+[global, bind = typed_gml]
+function location_is_precise() : bool;
+
+// Asks the player for location access (the system dialog, at most once per install on iOS and Android).
+// always = false: while in use; true: also in the background (iOS asks in two steps; Android 11+ opens the settings
+// page, the extension option "Android background location" must be on). callback(result: LocationPermissionResult)
+// is called exactly once, at once when the answer is already known. Returns Ok or a LocationError (Busy while
+// another request waits).
+[global, bind = typed_gml]
+function location_request_permission(always : bool, callback : func) : int32;
+
+// Opens this game's page in the system settings (to change a Denied permission or switch location on).
+// Returns Ok or Unsupported (HTML5, Linux)
+[global, bind = typed_gml]
+function location_open_settings() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Positions
+// ---------------------------------------------------------------------------------------------------------------------
+
+// The position the device already knows (fast, can be old or missing). callback(data: LocationData) is called
+// exactly once: success = false with Unavailable when there is none.
+[global, bind = typed_gml]
+function location_get_last_known(callback : func) : int32;
+
+// One fresh position. options: a LocationOptions or undefined (accuracy, timeout_ms, max_age_ms are used).
+// callback(data: LocationData) is called exactly once: a position, or Timeout / PermissionDenied / ...
+// Several requests may run at once.
+[global, bind = typed_gml]
+function location_get_current([type_hint = `LocationOptions?`] options : gmval, callback : func) : int32;
+
+// Starts continuous updates: callback(data: LocationData) gets every new position, and failures (success = false)
+// such as PermissionDenied when the player turns location off. Calling it again restarts with the new options
+// and callback. Geofences are checked on every position.
+[global, bind = typed_gml]
+function location_start_updates([type_hint = `LocationOptions?`] options : gmval, callback : func) : int32;
+
+// Stops continuous updates (the callback is released). Returns Ok
+[global, bind = typed_gml]
+function location_stop_updates() : int32;
+
+[global, bind = typed_gml]
+function location_is_updating() : bool;
+
+// The newest position received (from any request, or location_simulate); success = false and Unavailable when
+// there is none yet. Handy to read the position in a Step event.
+[global, bind = typed_gml, type_hint = `LocationData`]
+function location_get_latest() : gmval;
+
+// Testing: feeds a position through the extension as if the device had measured it: it becomes the latest,
+// goes to the updates callback (when updating), answers every waiting location_get_current and moves geofences.
+// Works on every platform, Linux included. Missing fields: success / timestamp (now) / provider ("simulated") are
+// filled in, is_mock is true. Returns Ok or InvalidArgument (latitude / longitude out of range)
+[global, bind = typed_gml]
+function location_simulate([type_hint = `LocationData`] data : gmval) : int32;
+
+// Simulation mode, for testing and for demos on machines without a location service: while it is on, the real
+// service is left alone (stopped), location_is_supported / location_services_enabled read true, the permission reads
+// WhenInUse (precise), location_request_permission grants at once, and positions and headings come only from
+// location_simulate / location_simulate_heading. Updates, waiting requests, the compass callback and geofences carry
+// on across the switch. Returns Ok
+[global, bind = typed_gml]
+function location_set_simulation(enabled : bool) : int32;
+
+[global, bind = typed_gml]
+function location_is_simulation() : bool;
+
+// Testing: feeds a compass heading (degrees from magnetic north; true_heading -1 = unknown) to the heading callback,
+// as if the compass had measured it. Returns Ok or InvalidArgument
+[global, bind = typed_gml]
+function location_simulate_heading(magnetic_heading : real, true_heading : real) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Heading (compass)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// true when the device has a compass (most phones; few PCs and Macs; always in simulation mode)
+[global, bind = typed_gml]
+function location_heading_is_supported() : bool;
+
+// Starts compass updates: callback(heading: LocationHeading) whenever the heading changes by filter_degrees or more
+// (0 = every change). Calling it again replaces the callback. Unsupported: the callback gets one failure.
+[global, bind = typed_gml]
+function location_start_heading(filter_degrees : real, callback : func) : int32;
+
+[global, bind = typed_gml]
+function location_stop_heading() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Geofences: circles checked against every position the extension receives (updates, single requests, simulate).
+// They work while the game runs and gets positions: start updates to keep them moving. Not OS-level background
+// geofencing: a game that is not running gets no events.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Adds a circle (radius in metres, > 0) and returns its id (> 0) or a negative LocationError.
+// callback(event: LocationGeofenceEvent) gets Enter when a position falls inside, Exit when one falls outside again.
+// The first position after adding it sends Enter if it is inside (and nothing if it is outside).
+[global, bind = typed_gml]
+function location_geofence_add(latitude : real, longitude : real, radius : real, name : string, callback : func) : int32;
+
+[global, bind = typed_gml]
+function location_geofence_remove(geofence : int32) : int32;
+
+// Removes every geofence. Returns Ok
+[global, bind = typed_gml]
+function location_geofence_clear() : int32;
+
+[global, bind = typed_gml]
+function location_geofence_count() : int32;
+
+// A LocationGeofenceState, or InvalidHandle
+[global, bind = typed_gml]
+function location_geofence_get_state(geofence : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Helpers (pure maths, every platform; a sphere of the Earth's mean radius, 6371008.8 m: within 0.5% of the real
+// ellipsoid, and the same results on every platform)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Great-circle distance between two positions, metres
+[global, bind = typed_gml]
+function location_distance(lat1 : real, lon1 : real, lat2 : real, lon2 : real) : real;
+
+// Initial bearing from the first position towards the second, degrees from true north (0-360)
+[global, bind = typed_gml]
+function location_bearing(lat1 : real, lon1 : real, lat2 : real, lon2 : real) : real;
+
+// The position reached by going `distance` metres from (latitude, longitude) with the initial `bearing`
+[global, bind = typed_gml, type_hint = `LocationPoint`]
+function location_destination(latitude : real, longitude : real, bearing : real, distance : real) : gmval;
