@@ -378,3 +378,141 @@ function gl_test_fence_cb(_e)
 {
     array_push(global.gl_test_fence_events, _e);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Real-phone round (the APK built for the phones: tools/build_android.ps1 -PhoneTest sets GL_PHONE_TEST in its copy).
+// The autotest skips the simulated self-test (it passes on every other target), asks for location permission and a person
+// answers on the phone.
+// Allowed: one real fix, 20 s of updates, a geofence around that fix, the last known position and the compass.
+// Refused: the refusal must come back cleanly. The log never holds a coordinate: only yes / no, accuracy, time, provider.
+// ---------------------------------------------------------------------------------------------------------------------
+
+#macro GL_PHONE_TEST false
+#macro GL_PHONE_PERMISSION_WAIT_S 180
+
+/// Starts the phone round; call gl_phone_step() every frame until it returns true
+function gl_phone_start()
+{
+    global.gl_ph = {
+        stage: 0, t0: current_time, failed: 0,
+        perm: undefined, cur: undefined, cur_n: 0, cur_ms: 0,
+        upd_n: 0, upd_err: undefined, best_acc: -1,
+        known: undefined, head_n: 0, head_acc: -1, fence_n: 0, fence_first: 0,
+        lines: [], beat: 0
+    };
+}
+
+/// Logs a line of the phone round and keeps it: the round prints them all again just before "done", because a busy
+/// phone's log keeps only the last minutes
+function gl_ph_log(_line)
+{
+    global.gl_autotest_log(_line);
+    array_push(global.gl_ph.lines, _line);
+}
+
+/// Prints the phone round's lines again, then the result line
+function gl_phone_finish(_failed)
+{
+    var _l = global.gl_ph.lines;
+    for (var _i = 0; _i < array_length(_l); _i++) global.gl_autotest_log("again: " + _l[_i]);
+    global.gl_autotest_log(_failed == 0 ? "done RESULT=PASS" : $"done RESULT=FAIL ({_failed} failed)");
+}
+
+function gl_ph_perm_cb(_r) { global.gl_ph.perm = _r; }
+function gl_ph_cur_cb(_d) { global.gl_ph.cur = _d; global.gl_ph.cur_n++; global.gl_ph.cur_ms = current_time - global.gl_ph.t0; }
+function gl_ph_upd_cb(_d)
+{
+    if (!_d.success) { global.gl_ph.upd_err = _d.error; return; }
+    global.gl_ph.upd_n++;
+    if (_d.accuracy >= 0 && (global.gl_ph.best_acc < 0 || _d.accuracy < global.gl_ph.best_acc)) global.gl_ph.best_acc = _d.accuracy;
+}
+function gl_ph_known_cb(_d) { global.gl_ph.known = _d; }
+function gl_ph_head_cb(_h) { if (_h.success) { global.gl_ph.head_n++; global.gl_ph.head_acc = _h.accuracy; } }
+function gl_ph_fence_cb(_e) { global.gl_ph.fence_n++; if (global.gl_ph.fence_first == 0) global.gl_ph.fence_first = _e.transition; }
+
+function gl_ph_check(_name, _ok, _detail = "")
+{
+    if (!_ok) global.gl_ph.failed++;
+    gl_ph_log("phone " + (_ok ? "PASS " : "FAIL ") + _name + (_detail == "" ? "" : "  (" + _detail + ")"));
+}
+
+/// One frame of the phone round. Returns true when it is over (global.gl_ph.failed counts the failures)
+function gl_phone_step()
+{
+    var _p = global.gl_ph;
+    var _s = (current_time - _p.t0) / 1000;
+    switch (_p.stage)
+    {
+        case 0:
+            gl_ph_log("phone: permission before: " + gl_permission_name(location_get_permission())
+                + ", services enabled: " + string(location_services_enabled()) + ". Asking now: the person answers on the phone");
+            var _rv = location_request_permission(false, gl_ph_perm_cb);
+            if (_rv != LocationError.Ok && _rv != LocationError.Busy) gl_ph_check("request_permission returns", false, gl_error_name(_rv));
+            _p.stage = 1;
+            break;
+
+        case 1:
+            if (is_undefined(_p.perm))
+            {
+                if (_s >= _p.beat + 15) { _p.beat += 15; global.gl_autotest_log("phone: waiting for the answer, " + string(_p.beat) + " s"); }
+                if (_s > GL_PHONE_PERMISSION_WAIT_S) { gl_ph_check("permission answered in time", false, "no answer in " + string(GL_PHONE_PERMISSION_WAIT_S) + " s"); return true; }
+                break;
+            }
+            gl_ph_log($"phone: permission answer after {string_format(_s, 1, 1)} s: granted={_p.perm.granted} status={gl_permission_name(_p.perm.status)} precise={_p.perm.precise} error={gl_error_name(_p.perm.error)}");
+            gl_ph_check("permission status matches granted", _p.perm.granted == (_p.perm.status == LocationPermission.WhenInUse || _p.perm.status == LocationPermission.Always));
+            gl_ph_check("location_get_permission agrees", location_get_permission() == _p.perm.status, gl_permission_name(location_get_permission()));
+            _p.t0 = current_time;
+            var _o = new LocationOptions();
+            _o.accuracy = LocationAccuracy.High;
+            _o.timeout_ms = 60000;
+            location_get_current(_o, gl_ph_cur_cb);
+            _p.stage = _p.perm.granted ? 2 : 10;
+            break;
+
+        case 2: // allowed: one real fix
+            if (is_undefined(_p.cur) && _s < 65) break;
+            gl_ph_check("get_current answers once", _p.cur_n == 1, "got " + string(_p.cur_n));
+            if (!is_undefined(_p.cur) && _p.cur.success)
+                gl_ph_log($"phone: get_current fix=yes accuracy={string_format(_p.cur.accuracy, 1, 1)} m time={string_format(_p.cur_ms / 1000, 1, 1)} s provider={_p.cur.provider} mock={_p.cur.is_mock} altitude={_p.cur.has_altitude}");
+            else
+                gl_ph_log("phone: get_current fix=no " + (is_undefined(_p.cur) ? "(no answer)" : gl_error_name(_p.cur.error) + ": " + _p.cur.message));
+            gl_ph_check("real fix", !is_undefined(_p.cur) && _p.cur.success);
+            gl_ph_check("precise answer gives a precise fix", is_undefined(_p.cur) || !_p.cur.success || !_p.perm.precise || _p.cur.accuracy < 500,
+                is_undefined(_p.cur) ? "" : string_format(_p.cur.accuracy, 1, 1) + " m");
+            var _u = new LocationOptions();
+            _u.accuracy = LocationAccuracy.High;
+            _u.interval_ms = 1000;
+            gl_ph_check("start_updates", location_start_updates(_u, gl_ph_upd_cb) == LocationError.Ok);
+            if (!is_undefined(_p.cur) && _p.cur.success)
+                gl_ph_check("geofence around the fix", location_geofence_add(_p.cur.latitude, _p.cur.longitude, max(100, 2 * _p.cur.accuracy), "here", gl_ph_fence_cb) > 0);
+            location_get_last_known(gl_ph_known_cb);
+            if (location_heading_is_supported()) location_start_heading(5, gl_ph_head_cb);
+            _p.t0 = current_time;
+            _p.stage = 3;
+            break;
+
+        case 3: // 10 s of updates, compass and the geofence
+            if (_s < 10) break;
+            location_stop_updates();
+            location_stop_heading();
+            location_geofence_clear();
+            gl_ph_log($"phone: updates={_p.upd_n} in 10 s, best accuracy={string_format(_p.best_acc, 1, 1)} m" + (is_undefined(_p.upd_err) ? "" : ", error " + gl_error_name(_p.upd_err)));
+            gl_ph_check("updates arrive", _p.upd_n >= 1, string(_p.upd_n));
+            gl_ph_check("last known answers", !is_undefined(_p.known) && _p.known.success,
+                is_undefined(_p.known) ? "no answer" : (_p.known.success ? "accuracy " + string_format(_p.known.accuracy, 1, 1) + " m" : gl_error_name(_p.known.error)));
+            gl_ph_check("geofence Enter for the fence around the player", _p.fence_n >= 1 && _p.fence_first == LocationGeofenceTransition.Enter,
+                "events " + string(_p.fence_n));
+            if (location_heading_is_supported())
+                gl_ph_check("compass readings", _p.head_n >= 1, string(_p.head_n) + " readings, accuracy " + string_format(_p.head_acc, 1, 1));
+            else gl_ph_log("phone: no compass on this device");
+            return true;
+
+        case 10: // refused: get_current must fail cleanly, once
+            if (is_undefined(_p.cur) && _s < 10) break;
+            gl_ph_check("refused: get_current answers once", _p.cur_n == 1, "got " + string(_p.cur_n));
+            gl_ph_check("refused: get_current says PermissionDenied", !is_undefined(_p.cur) && !_p.cur.success && _p.cur.error == LocationError.PermissionDenied,
+                is_undefined(_p.cur) ? "no answer" : gl_error_name(_p.cur.error));
+            return true;
+    }
+    return false;
+}

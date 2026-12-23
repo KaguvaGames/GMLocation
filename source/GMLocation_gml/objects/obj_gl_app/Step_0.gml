@@ -10,11 +10,29 @@ if (global.gl_ok)
     if (global.gl_tracking) global.gl_track_time += delta_time / 1000000;
 }
 
+if (autotest && autotest_phone)
+{
+    if (!gl_phone_step()) exit;
+    autotest_phone = false;
+    autotest_failed += global.gl_ph.failed;
+    gl_phone_finish(autotest_failed);
+    game_end();
+    exit;
+}
 if (!autotest || autotest_index >= array_length(autotest_rooms)) exit; // game_end doesn't close a game on iOS: the steps go on
 autotest_frames++;
 if (autotest_index < 0)
 {
     if (!global.gl_ok) { global.gl_autotest_log("done RESULT=FAIL (GMLocation is not available)"); game_end(); exit; }
+    if (GL_PHONE_TEST)
+    {
+        // the real-phone APK runs only what needs the phone and a person (the self-test passes on every other target)
+        autotest_index = array_length(autotest_rooms);
+        room_goto(rm_gl_live);
+        gl_phone_start();
+        autotest_phone = true;
+        exit;
+    }
     autotest_index = 0;
     autotest_frames = 0;
     room_goto(autotest_rooms[0]);
@@ -58,7 +76,20 @@ else
 {
     if (array_length(global.gl_fence_log) == 0) { autotest_failed++; global.gl_autotest_log("FAIL the simulated walk crossed no geofence"); }
     else global.gl_autotest_log("geofence log: " + string(global.gl_fence_log));
-    global.gl_autotest_log(autotest_failed == 0 ? "done RESULT=PASS" : $"done RESULT=FAIL ({autotest_failed} failed)");
     location_set_simulation(false);
+    if (GL_PHONE_TEST)
+    {
+        // the real-phone round: the simulated walk stops first, so nothing simulated reaches it
+        global.gl_walk = false;
+        global.gl_tracking = false;
+        gl_updates_stop();
+        location_geofence_clear();
+        global.gl_fences = [];
+        room_goto(rm_gl_live);
+        gl_phone_start();
+        autotest_phone = true;
+        exit;
+    }
+    global.gl_autotest_log(autotest_failed == 0 ? "done RESULT=PASS" : $"done RESULT=FAIL ({autotest_failed} failed)");
     game_end();
 }

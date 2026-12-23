@@ -3,13 +3,13 @@
 Device location for GameMaker: GPS / Wi-Fi / cell positions, compass heading, geofences and distance helpers, one
 `location_*` API on every platform. Built with extgen; events arrive through extgen callbacks (no polling).
 
-| Platform | Service | Status (2026-12-09) |
+| Platform | Service | Status (2026-12-22) |
 |---|---|---|
 | Windows | Windows.Devices.Geolocation (Windows 10 1709+) | Autotest **90/90 PASS** (windowspc, runtime 2024.14.4.268); a real `get_last_known` answered from Wi-Fi |
 | macOS | CoreLocation | Autotest **91/91 PASS** (macmini); location services are off there, so the real calls answered `ServicesDisabled` |
 | HTML5 | Browser Geolocation API | Autotest **90/90 PASS** in headless Edge with a granted, emulated position, **91/91** with no permission; Live page checked |
 | iOS | CoreLocation | Builds (xcframework + `iOSSourceFromMac`); **not run** (no simulator or device test) |
-| Android | Fused Location Provider, falls back to LocationManager | APK builds (`tools/build_android.ps1`, min SDK 23, target 36); manifest and Play services checked in the APK; **not run** |
+| Android | Fused Location Provider, falls back to LocationManager | Android emulator autotest **90/0**. **Pixel 9 (real phone): 12/12 PASS**: a person allowed precise location, real fix, updates, geofence, compass (see below) |
 | Linux | none | Stub: every call reports `Unsupported`; the maths helpers and simulation work. **Not built yet** |
 
 ## Quick start
@@ -143,13 +143,32 @@ The proper fixes belong in extgen's templates (GML dispatcher and ExtensionCore)
 `location_get_current` answers with the watch's newest position (Chromium does not answer a second request until
 the position changes).
 
+## Real phone (2026-12-22)
+
+Pixel 9, Android, `tools/build_android.ps1 -PhoneTest` (the APK starts by itself, skips the simulated self-test that
+passes everywhere else, and runs only what needs the phone and a person). A person answered the system question on
+the phone with **Precise** and **While using the app**. The log holds no coordinates, only yes / no, accuracy and time.
+
+| Check | Result |
+|---|---|
+| Permission question shown, answered in 3.8 s | `granted`, `WhenInUse`, `precise` = true; `location_get_permission()` agrees |
+| `location_get_current` (High) | one answer, real fix from `fused` in 1.6 s, accuracy 16.9 m, with altitude |
+| `location_start_updates` for 10 s | 2 positions (best 16.9 m); one transient `Unavailable` notice from Android's availability callback |
+| `location_get_last_known` | answered, 16.9 m |
+| Geofence around the player | `Enter` |
+| Compass (`location_start_heading`) | 41 readings, accuracy 5 degrees |
+
+Result: 12/12 PASS. The first try timed out because nobody answered the question while it was on screen; the APK
+now logs while it waits and prints its key lines again before the result line.
+
 ## Not verified
 
-- **Android:** the APK builds and its manifest is right, but it has not run on a device or emulator.
+- **Android:** only the "Precise / While using the app" answer was tried on the Pixel 9; "Approximate", "Don't allow"
+  and the LocationManager fallback (no Play services) were not.
 - **iOS:** built only; never run.
 - **Linux:** the stub is not built yet (waits for the Ubuntu VM).
-- **Real GPS and compass hardware** on any platform: the autotests use simulation plus one real "last known" call.
-  Background updates, approximate-location answers and Android's LocationManager fallback are untested.
+- **Real GPS and compass hardware:** tried on the Pixel 9 only (see below). Background updates and approximate-location
+  answers are untested everywhere.
 
 ## Support
 

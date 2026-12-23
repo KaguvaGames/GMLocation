@@ -11,6 +11,8 @@ else global.gl_message = "GMLocation is not available on this platform";
 // gmlocation_autotest_log.txt there and quits. (In a browser, open the self-test page: it logs to the console.)
 autotest = environment_get_variable("GMLOC_AUTOTEST") != "";
 for (var _i = 0; _i < parameter_count(); _i++) if (parameter_string(_i) == "-autotest") autotest = true;
+if (GL_PHONE_TEST) autotest = true; // the real-phone APK starts its autotest by itself
+autotest_phone = false;
 autotest_rooms = [rm_gl_tests, rm_gl_live, rm_gl_geofence, rm_gl_tracker];
 autotest_index = -1;
 autotest_frames = 0;

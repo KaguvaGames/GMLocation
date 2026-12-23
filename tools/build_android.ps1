@@ -1,8 +1,8 @@
-﻿param([string]$Out = "D:\gmlocation_build\android")
+﻿param([string]$Out = "D:\gmlocation_build\android", [switch]$PhoneTest)
 # Builds the GMLocation demo APK on this laptop, from a COPY of the project (never the repo folder).
 #   powershell -ExecutionPolicy Bypass -File tools\build_android.ps1
 # Output: <Out>\gmlocation-demo-debugkey-<yyyyMMdd-HHmm>-<commit>.apk, a release build signed with Android's
-# debug key (install it with: adb install -r <apk>).
+# debug key (install it with: adb install -r <apk>). -PhoneTest: the APK for the real-phone round (autotest + permission).
 # Toolchain (same as PO_1's tools/build_android.ps1): D:\Android\jdk17, D:\Android\sdk, and D:\Android\gm_user, a
 # copy of GameMaker's user folder (licence + local_settings.json with the jdk / sdk / ndk paths), so the IDE's own
 # settings stay untouched. Runtime 2024.14.4.268.
@@ -24,6 +24,14 @@ $src = "$Out\src_$stamp"
 New-Item -ItemType Directory -Force $src | Out-Null
 robocopy $project $src /E /NFL /NDL /NJH /NJS /NP | Out-Null
 $pkg = "com.kaguva.gmlocation"
+if ($PhoneTest) {
+    # the real-phone APK: its autotest starts by itself and ends with the permission round (scr_gl_demo_checks)
+    $checks = "$src\scripts\scr_gl_demo_checks\scr_gl_demo_checks.gml"
+    $t = [IO.File]::ReadAllText($checks)
+    if ($t -notmatch "#macro GL_PHONE_TEST false") { throw "GL_PHONE_TEST macro not found" }
+    [IO.File]::WriteAllText($checks, $t.Replace("#macro GL_PHONE_TEST false", "#macro GL_PHONE_TEST true"))
+    $commit += "-phonetest"
+}
 
 $log = "$Out\igor_$stamp.log"
 Start-Process -WindowStyle Hidden "$env:ANDROID_HOME\platform-tools\adb.exe" "start-server"; Start-Sleep 3
