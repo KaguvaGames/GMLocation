@@ -383,7 +383,7 @@ function gl_test_fence_cb(_e)
 // Real-phone round (the APK built for the phones: tools/build_android.ps1 -PhoneTest sets GL_PHONE_TEST in its copy).
 // The autotest skips the simulated self-test (it passes on every other target), asks for location permission and a person
 // answers on the phone.
-// Allowed: one real fix, 20 s of updates, a geofence around that fix, the last known position and the compass.
+// Allowed: one real fix, 10 s of updates, a geofence around that fix, the last known position and the compass.
 // Refused: the refusal must come back cleanly. The log never holds a coordinate: only yes / no, accuracy, time, provider.
 // ---------------------------------------------------------------------------------------------------------------------
 
