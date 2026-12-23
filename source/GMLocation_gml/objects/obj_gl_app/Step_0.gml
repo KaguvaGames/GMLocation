@@ -24,7 +24,7 @@ autotest_frames++;
 if (autotest_index < 0)
 {
     if (!global.gl_ok) { global.gl_autotest_log("done RESULT=FAIL (GMLocation is not available)"); game_end(); exit; }
-    if (GL_PHONE_TEST)
+    if (global.gl_phone_test)
     {
         // the real-phone APK runs only what needs the phone and a person (the self-test passes on every other target)
         autotest_index = array_length(autotest_rooms);
@@ -77,7 +77,7 @@ else
     if (array_length(global.gl_fence_log) == 0) { autotest_failed++; global.gl_autotest_log("FAIL the simulated walk crossed no geofence"); }
     else global.gl_autotest_log("geofence log: " + string(global.gl_fence_log));
     location_set_simulation(false);
-    if (GL_PHONE_TEST)
+    if (global.gl_phone_test)
     {
         // the real-phone round: the simulated walk stops first, so nothing simulated reaches it
         global.gl_walk = false;

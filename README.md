@@ -8,7 +8,7 @@ Device location for GameMaker: GPS / Wi-Fi / cell positions, compass heading, ge
 | Windows | Windows.Devices.Geolocation (Windows 10 1709+) | Autotest **90/90 PASS** (windowspc, runtime 2024.14.4.268); a real `get_last_known` answered from Wi-Fi |
 | macOS | CoreLocation | Autotest **91/91 PASS** (macmini); location services are off there, so the real calls answered `ServicesDisabled` |
 | HTML5 | Browser Geolocation API | Autotest **90/90 PASS** in headless Edge with a granted, emulated position, **91/91** with no permission; Live page checked |
-| iOS | CoreLocation | Builds (xcframework + `iOSSourceFromMac`); **not run** (no simulator or device test) |
+| iOS | CoreLocation | **iPhone 13 (real phone): 11/11 PASS** (2026-12-23, phone round). The iOS 27 simulator does not start GameMaker apps (no UIScene) |
 | Android | Fused Location Provider, falls back to LocationManager | Android emulator autotest **90/0**. **Pixel 9 (real phone): 12/12 PASS**: a person allowed precise location, real fix, updates, geofence, compass (see below) |
 | Linux | none | Stub: every call reports `Unsupported`; the maths helpers and simulation work. **Not built yet** |
 
@@ -143,7 +143,7 @@ The proper fixes belong in extgen's templates (GML dispatcher and ExtensionCore)
 `location_get_current` answers with the watch's newest position (Chromium does not answer a second request until
 the position changes).
 
-## Real phone (2026-12-22)
+## Real phones (2026-12-22, 2026-12-23)
 
 Pixel 9, Android, `tools/build_android.ps1 -PhoneTest` (the APK starts by itself, skips the simulated self-test that
 passes everywhere else, and runs only what needs the phone and a person). A person answered the system question on
@@ -161,13 +161,32 @@ the phone with **Precise** and **While using the app**. The log holds no coordin
 Result: 12/12 PASS. The first try timed out because nobody answered the question while it was on screen; the APK
 now logs while it waits and prints its key lines again before the result line.
 
+iPhone 13, iOS, 2026-12-23: the same round, started with `GMLOC_PHONETEST=1` (`tools/mac/gl_ios_sim.sh` builds it for
+the simulator, but the iOS 27 simulator stops GameMaker apps at launch). A person answered with **Precise** and
+**Allow While Using App**.
+
+| Check | Result |
+|---|---|
+| Permission question shown, answered after 49 s | `granted`, `WhenInUse`, `precise` = true; `location_get_permission()` agrees |
+| `location_get_current` (High) | one answer, real fix from CoreLocation, accuracy 3.8 m, with altitude |
+| `location_start_updates` for 10 s | 5 positions, best 3.7 m |
+| `location_get_last_known` | answered, 3.8 m |
+| Geofence around the player | `Enter` |
+| Compass (`location_start_heading`) | 8 readings, accuracy 13.7 degrees |
+
+Result: 11/11 PASS. Two earlier tries failed and were fixed: a 2.5 s timer answered "not decided" while the question
+was still on screen (iOS 27 does not always make the game inactive under the question), and asking before the game is
+active now waits until it is. Two tries where iOS never recorded an answer are not explained; the passing run used the
+same build as the last of them.
+
 ## Not verified
 
 - **Android:** only the "Precise / While using the app" answer was tried on the Pixel 9; "Approximate", "Don't allow"
   and the LocationManager fallback (no Play services) were not.
-- **iOS:** built only; never run.
+- **iOS:** only "Precise / Allow While Using App" was tried on the iPhone 13; "Approximate", "Don't Allow",
+  Always and background updates were not. Two earlier runs got no answer from iOS, not explained.
 - **Linux:** the stub is not built yet (waits for the Ubuntu VM).
-- **Real GPS and compass hardware:** tried on the Pixel 9 only (see below). Background updates and approximate-location
+- **Real GPS and compass hardware:** tried on the Pixel 9 and the iPhone 13 only (see above). Background updates and approximate-location
   answers are untested everywhere.
 
 ## Support

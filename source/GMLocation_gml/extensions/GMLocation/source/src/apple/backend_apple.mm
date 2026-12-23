@@ -162,10 +162,23 @@ public:
           pending_ = done;
           ++pending_token_;
           resigned_ = false;
-          if (always) [mgr_ requestAlwaysAuthorization];
-          else [mgr_ requestWhenInUseAuthorization];
-          // When no dialog appears (already asked once, or the system declines to ask), CoreLocation sends nothing:
-          // answer with the current status once it is clear the game stayed in front.
+#if TARGET_OS_IPHONE
+          // Asked while the game is still starting (not yet active), iOS may drop the request without showing
+          // anything: ask once the game is active
+          if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive)
+          {
+              NSLog(@"GMLocation: permission asked before the app is active: asking when it becomes active");
+              deferred_ask_ = always ? 2 : 1;
+              return;
+          }
+#endif
+          ask_now(always);
+          // NotDetermined: the system always shows its question and CoreLocation calls back with the answer, however long
+          // the player takes. (The question does not always make the game resign active: on an iPhone 13, iOS 27, it
+          // did not, so a short timer here answered "NotDetermined" while the question was still on screen.)
+          if (status == kPermNotDetermined) return;
+          // Asking for Always after WhenInUse: iOS may show nothing (it asks once), and CoreLocation then sends
+          // nothing: answer with the current status once it is clear the game stayed in front.
           const std::uint64_t token = pending_token_;
           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (pending_ && token == pending_token_ && !resigned_) resolve();
@@ -267,9 +280,17 @@ public:
         });
     }
 
+    void ask_now(bool always)
+    {
+        NSLog(@"GMLocation: asking CoreLocation for %@ permission", always ? @"Always" : @"WhenInUse");
+        if (always) [mgr_ requestAlwaysAuthorization];
+        else [mgr_ requestWhenInUseAuthorization];
+    }
+
     // --- from the delegate (main thread) ---
     void auth_changed()
     {
+        NSLog(@"GMLocation: authorization changed: status %d, request waiting: %d", (int)permission(), pending_ ? 1 : 0);
         if (pending_ && permission() != kPermNotDetermined) resolve();
         const std::int32_t p = permission();
         if (p == kPermDenied || p == kPermRestricted)
@@ -280,6 +301,14 @@ public:
 
     void became_active()
     {
+        if (deferred_ask_ && pending_)
+        {
+            const bool always = deferred_ask_ == 2;
+            deferred_ask_ = 0;
+            ask_now(always);
+            return;
+        }
+        deferred_ask_ = 0;
         // back from a permission dialog that changed nothing (CoreLocation then sends no callback)
         if (pending_ && resigned_)
         {
@@ -372,6 +401,7 @@ private:
     PermissionCallback pending_;
     std::uint64_t pending_token_ = 0;
     bool resigned_ = false;
+    int deferred_ask_ = 0; // 1 WhenInUse, 2 Always: asked before the game was active
 };
 
 std::unique_ptr<Backend> make_backend() { return std::make_unique<AppleBackend>(); }

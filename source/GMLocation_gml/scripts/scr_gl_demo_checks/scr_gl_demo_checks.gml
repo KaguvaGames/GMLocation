@@ -454,7 +454,7 @@ function gl_phone_step()
         case 1:
             if (is_undefined(_p.perm))
             {
-                if (_s >= _p.beat + 15) { _p.beat += 15; global.gl_autotest_log("phone: waiting for the answer, " + string(_p.beat) + " s"); }
+                if (_s >= _p.beat + 15) { _p.beat += 15; global.gl_autotest_log("phone: waiting for the answer, " + string(_p.beat) + " s, permission now " + gl_permission_name(location_get_permission())); }
                 if (_s > GL_PHONE_PERMISSION_WAIT_S) { gl_ph_check("permission answered in time", false, "no answer in " + string(GL_PHONE_PERMISSION_WAIT_S) + " s"); return true; }
                 break;
             }
