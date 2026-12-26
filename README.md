@@ -5,12 +5,25 @@ Device location for GameMaker: GPS / Wi-Fi / cell positions, compass heading, ge
 
 | Platform | Service | Status (2026-12-22) |
 |---|---|---|
-| Windows | Windows.Devices.Geolocation (Windows 10 1709+) | Autotest **90/90 PASS** (windowspc, runtime 2024.14.4.268); a real `get_last_known` answered from Wi-Fi |
-| macOS | CoreLocation | Autotest **91/91 PASS** (macmini); location services are off there, so the real calls answered `ServicesDisabled` |
+| Windows | Windows.Devices.Geolocation (Windows 10 1709+) | Autotest **90/90 PASS** (Windows PC, runtime 2024.14.4.268); a real `get_last_known` answered from Wi-Fi |
+| macOS | CoreLocation | Autotest **91/91 PASS** (Mac mini); location services are off there, so the real calls answered `ServicesDisabled` |
 | HTML5 | Browser Geolocation API | Autotest **90/90 PASS** in headless Edge with a granted, emulated position, **91/91** with no permission; Live page checked |
 | iOS | CoreLocation | **iPhone 13 (real phone): 11/11 PASS** (2026-12-23, phone round). The iOS 27 simulator does not start GameMaker apps (no UIScene) |
 | Android | Fused Location Provider, falls back to LocationManager | Android emulator autotest **90/0**. **Pixel 9 (real phone): 12/12 PASS**: a person allowed precise location, real fix, updates, geofence, compass (see below) |
 | Linux | none | Stub: every call reports `Unsupported`; the maths helpers and simulation work. **Not built yet** |
+
+## When to use it
+
+**A good choice for:**
+
+- Games that need the player's real position, compass direction or distance walked, with the same functions on phones, Windows, macOS and the web.
+- Testing a walking game at your desk: made-up positions go through the same callbacks as real ones.
+
+**Better with something else:**
+
+- Knowing only the player's country, for a language or a flag: GameMaker's os_get_region needs no permission question.
+- Alerts while the game is closed: its geofences only work while the game is receiving positions.
+- A server that needs a rough place for each player: GMMaxMind finds the country from the internet address, with no question to the player.
 
 ## Quick start
 
