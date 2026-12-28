@@ -1,5 +1,5 @@
 # HTML5 zip from the command line (Igor), from a COPY of the project (never builds in the repo folder).
-#   powershell -File tools/html5_check/build_html5.ps1 -Project <path\to\Game.yyp> -Out <work folder> [-Config Default]
+#   powershell -File tools/html5/build_html5.ps1 -Project <path\to\Game.yyp> -Out <work folder> [-Config Default]
 #     [-UserFolder "$env:APPDATA\GameMakerStudio2\<you>"] [-Runtime 2024.14.4.268] [-Extra <folder to copy too>]
 # Result: <Out>\out\game.zip (deleted first: a failed build never leaves an old zip looking new), log: <Out>\build.log.
 # "-- HTML5 zip" with BOTH /of and /tf: without /tf the package step fails (KNOWN_ISSUES: TOOLS).

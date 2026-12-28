@@ -1,6 +1,6 @@
-"""Serves an HTML5 export like a real host, for tools/html5_check/cdp.mjs (KNOWN_ISSUES: HTML5 / Opera GX).
+"""Serves an HTML5 export like a real host.
 
-    python tools/html5_check/serve.py <folder> <port>
+    python tools/html5/serve.py <folder> <port>
 
 Python's own http.server on Windows sends .js as text/plain (module scripts fail) and queues only 5 connections
 (the runner's burst of requests gets refused: "ExtensionError"). This one: correct MIME types, a 128-deep queue,

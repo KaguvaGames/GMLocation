@@ -1,5 +1,5 @@
-﻿// Headless Edge driver for HTML5 exports (copied from GameNetworkingSockets/tools/html5_check; GEO=lat,lon,acc added):
-//   node tools/html5_check/cdp.mjs <url> <outdir> <steps.json>        (EDGE_LANG=es-MX: the browser's language)
+﻿// Headless Edge driver for HTML5 exports (GEO=lat,lon,acc added):
+//   node tools/html5/cdp.mjs <url> <outdir> <steps.json>        (EDGE_LANG=es-MX: the browser's language)
 // Writes <outdir>/console.txt (console, exceptions, eval results), the screenshots and the profiles.
 // Steps, in order (one key each, or several in one step):
 //   {"wait": ms}                   wait
